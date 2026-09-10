@@ -1,0 +1,3 @@
+pytest>=7.4
+psycopg2-binary>=2.9; extra == "postgres"
+apache-airflow>=2.8; extra == "airflow"
