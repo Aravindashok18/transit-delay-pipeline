@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Transit delay pipeline: load a day of bus data – Aravind Ashok</title><meta name="description" content="Run a daily ETL pipeline in your browser: 50,000 bus records go in, broken rows are set aside, and loading the day again adds no duplicates."><style>
+:root{color-scheme:light;--bg:#f6f7f9;--surface:#fff;--ink:#191919;--ink2:#5c6066;--line:#dfe2e6;--focus:#1b64be;--bad:#b3261e;--ok:#1a6b3c}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#111214;--surface:#191919;--ink:#efefef;--ink2:#a6a9ad;--line:#34373b;--focus:#84b9f3;--bad:#ffb4ab;--ok:#8fd6ab}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+main{max-width:880px;margin:0 auto;padding:40px 20px 56px}h1{font-size:clamp(28px,5vw,38px);line-height:1.15;margin:0 0 10px;text-wrap:balance}h2{font-size:20px;margin:0 0 4px}
+.lede{font-size:18px;margin:0 0 12px;max-width:62ch}.by{color:var(--ink2);margin:0 0 28px}a{color:var(--focus)}
+section{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:24px;margin:0 0 18px}section>p{max-width:66ch;margin:0 0 16px;color:var(--ink2)}
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px 18px}label{display:block;font-weight:600;font-size:15px}
+input,select{width:100%;font:inherit;font-weight:400;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink);margin-top:6px;min-height:42px}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.act{margin:18px 0 0!important}.btn{font:inherit;font-weight:600;padding:8px 14px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink);cursor:pointer;margin:0 8px 8px 0;min-height:42px}.btn:hover{border-color:var(--focus)}.btn:disabled{opacity:.55;cursor:default}
+.run{background:var(--focus);border-color:var(--focus);color:var(--bg)}
+.out{margin:6px 0 0!important;color:var(--ink)!important}.err{color:var(--bad)!important}.good{color:var(--ok)!important}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin:18px 0 0}.facts div{border-top:1px solid var(--line);padding-top:8px}.facts b{display:block;font-size:22px;font-variant-numeric:tabular-nums}.facts span{color:var(--ink2);font-size:14px}
+.scroll{overflow-x:auto;margin-top:18px}table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums}th,td{text-align:left;padding:7px 18px 7px 0;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--ink2);font-weight:600}.n{text-align:right}
+.none{color:var(--bad)}ol{margin:0;padding-left:22px;max-width:66ch}li{margin:0 0 6px}footer{color:var(--ink2);font-size:14px;max-width:70ch}
+</style></head>
+<body><main><h1>Transit delay pipeline</h1><p class="lede">One day of bus arrivals goes in. Every row is checked, the broken ones are set aside, and the rest are loaded. Load the same day again and no row is duplicated.</p>
+<p class="by">Built by Aravind Ashok with Python, SQL and Apache Airflow. <a href="https://github.com/Aravindashok18/transit-delay-pipeline">See the code on GitHub</a></p>
+<section><h2>Load a day</h2><p>Run it, then run it again without changing anything. The rows in the table stay the same.</p>
+<div class="fields"><div><label for="day">Service date</label><input type="date" id="day" value="2026-01-05" min="2025-01-01" max="2027-12-31"></div>
+<div><label for="rows">Bus records that day</label><select id="rows"><option value="5000">5,000</option><option value="20000">20,000</option><option value="50000" selected>50,000</option></select></div></div>
+<p class="act"><button class="btn run" id="go" disabled>Run the pipeline</button><button class="btn" id="empty" disabled>Empty the table</button></p>
+<p class="out" id="msg" role="status">Starting Python in your browser. This takes a few seconds the first time.</p>
+<div id="result" hidden><div class="facts"><div><b id="fIn"></b><span>records in</span></div><div><b id="fBad"></b><span>set aside</span></div><div><b id="fOk"></b><span>passed the checks</span></div><div><b id="fTab"></b><span>rows in the table</span></div></div>
+<p style="color:var(--ink2);max-width:66ch;margin:14px 0 0" id="why"></p>
+<div class="scroll" tabindex="0" role="region" aria-label="Runs so far"><table><thead><tr><th>Run</th><th>Service date</th><th class="n">Records in</th><th class="n">Set aside</th><th class="n">Rows in the table</th><th class="n">Time</th></tr></thead><tbody id="runs"></tbody></table></div></div></section>
+<section id="asideS" hidden><h2>Rows it set aside</h2><p id="asideN"></p><div class="scroll" tabindex="0" role="region" aria-label="Rows set aside"><table><thead><tr><th>Route</th><th>Bus</th><th>Stop</th><th>Scheduled</th><th>Arrived</th><th>Reason</th></tr></thead><tbody id="aside"></tbody></table></div></section>
+<section><h2>Check one row yourself</h2><p>Clear a box or type something odd, then see what the pipeline would do with the row.</p>
+<div class="fields"><div><label for="cR">Route</label><input id="cR" value="21B" autocomplete="off"></div><div><label for="cV">Bus</label><input id="cV" value="V1042" autocomplete="off"></div><div><label for="cS">Scheduled time</label><input id="cS" value="2026-01-05T08:10:00" autocomplete="off"></div><div><label for="cA">Arrival time</label><input id="cA" value="2026-01-05T08:17:00" autocomplete="off"></div><div><label for="cL">Passenger load, %</label><input id="cL" value="85" inputmode="decimal" autocomplete="off"></div></div>
+<p class="act"><button class="btn" id="check" disabled>Check this row</button></p><p class="out" id="cMsg" role="status"></p></section>
+<section><h2>How Airflow runs it</h2><p>On a server, an Airflow job does the same three steps once a day.</p><ol><li><b>Extract</b> the day’s bus records from the feed.</li><li><b>Validate</b> each row and set aside the ones with missing or broken fields.</li><li><b>Load</b> the good rows into PostgreSQL, 1,000 at a time. A row that is already there is updated, not added again.</li></ol><p style="margin:14px 0 0">If a step fails, Airflow tries it again twice, five minutes apart.</p></section>
+<footer>The bus data is synthetic. This page runs the project’s own Python files in your browser with <a href="https://pyodide.org">Pyodide</a>, and SQLite stands in for PostgreSQL, so nothing you do here is sent anywhere.</footer></main>
+<script src="https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js"></script><script>
+const $=i=>document.getElementById(i),num=n=>Number(n).toLocaleString('en-IN'),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const PY=`
+import sys, json, time
+from datetime import date
+sys.path.insert(0, "/home/pyodide")
+from src.api_client import MockTransitAPIClient, RawRecord
+from src.validate import validate_records
+from src.load import connect_sqlite, upsert_records
+
+conn = connect_sqlite(":memory:")
+
+def total():
+    return conn.execute("SELECT COUNT(*) FROM transit_delays").fetchone()[0]
+
+def run_day(day, rows):
+    # A real feed returns the same records for a past day, so each date gets its own fixed seed.
+    d = date.fromisoformat(day)
+    seed = 42 + (d - date(2026, 1, 5)).days
+    t = time.perf_counter()
+    before = total()
+    result = validate_records(MockTransitAPIClient(records_per_day=int(rows), seed=seed).fetch_records(d))
+    upsert_records(conn, result.clean)
+    ms = round((time.perf_counter() - t) * 1000)
+    keys = len({(r.route_id, r.vehicle_id, r.scheduled_time) for r in result.clean})
+    return json.dumps({"day": day, "in": int(rows), "bad": len(result.rejected), "ok": len(result.clean), "keys": keys,
+        "before": before, "table": total(), "ms": ms,
+        "aside": [[r.route_id, r.vehicle_id, r.stop_id, r.scheduled_time, r.actual_time, why] for r, why in result.rejected[:8]]})
+
+def empty():
+    conn.execute("DELETE FROM transit_delays")
+    conn.commit()
+
+def check(route, bus, sched, arrived, load):
+    try:
+        load = float(load) if load.strip() else None
+    except ValueError:
+        load = None
+    raw = RawRecord(route.strip(), bus.strip(), (route.strip() or "?") + "-S1", sched.strip(), arrived.strip() or None, "2026-01-05", load)
+    res = validate_records([raw])
+    if res.rejected:
+        return json.dumps({"ok": False, "why": res.rejected[0][1]})
+    c = res.clean[0]
+    return json.dumps({"ok": True, "delay": c.delay_minutes, "load": c.passenger_load_pct, "given": load})
+`;
+let py,n=0;const call=(f,...a)=>{const fn=py.globals.get(f);try{const r=fn(...a);return r===undefined?null:JSON.parse(r)}finally{fn.destroy()}};
+const busy=b=>{for(const i of['go','empty','check'])$(i).disabled=b};
+$('go').onclick=()=>{const day=$('day').value;if(!day){$('msg').className='out err';$('msg').textContent='Pick a service date first.';return}
+ busy(true);$('msg').className='out';$('msg').textContent='Running…';
+ setTimeout(()=>{try{const r=call('run_day',day,+$('rows').value),added=r.table-r.before;n++;
+  $('msg').className='out'+(added===0?' good':'');$('msg').textContent=added===0?`Done. All ${num(r.keys)} rows were already there, so nothing was added.`:`Done. ${num(added)} new ${added===1?'row':'rows'} in the table.`;
+  $('fIn').textContent=num(r.in);$('fBad').textContent=num(r.bad);$('fOk').textContent=num(r.ok);$('fTab').textContent=num(r.table);
+  const same=r.ok-r.keys;$('why').textContent=same?`${num(same)} of the rows that passed ${same===1?'has':'have'} the same route, bus and scheduled time as another row, so the later one replaces the earlier one.`:'';
+  $('runs').insertAdjacentHTML('afterbegin',`<tr><td>${n}</td><td>${esc(r.day)}</td><td class="n">${num(r.in)}</td><td class="n">${num(r.bad)}</td><td class="n">${num(r.table)}</td><td class="n">${(r.ms/1000).toFixed(1)} s</td></tr>`);
+  $('result').hidden=false;$('asideS').hidden=!r.bad;
+  $('asideN').textContent=r.bad>8?`The first 8 of ${num(r.bad)}, each with the reason.`:'Each with the reason.';
+  $('aside').innerHTML=r.aside.map(a=>'<tr>'+a.map((v,i)=>`<td>${i===3||i===4?(v?esc(v.slice(11,16)):'<span class="none">missing</span>'):esc(v)}</td>`).join('')+'</tr>').join('');
+ }catch(e){$('msg').className='out err';$('msg').textContent='The run stopped. Refresh the page and try again.';console.error(e)}busy(false)},30)};
+$('empty').onclick=()=>{call('empty');n=0;$('runs').innerHTML='';$('result').hidden=true;$('asideS').hidden=true;$('msg').className='out';$('msg').textContent='The table is empty. Run the pipeline to fill it.'};
+$('check').onclick=()=>{const r=call('check',$('cR').value,$('cV').value,$('cS').value,$('cA').value,$('cL').value),m=$('cMsg');
+ if(!r.ok){m.className='out err';m.textContent=`Set aside: ${r.why}.`;return}
+ m.className='out good';const d=r.delay;let t=d===null?'Loaded, but the delay is left blank because there is no usable arrival time.':d>0?`Loaded. The bus was ${d} minutes late.`:d<0?`Loaded. The bus was ${-d} minutes early.`:'Loaded. The bus was on time.';
+ if(r.given!==null&&r.load===null)t+=' The passenger load is outside 0 to 200%, so that value is left out.';m.textContent=t};
+(async()=>{try{py=await loadPyodide();await py.loadPackage('sqlite3');py.FS.mkdirTree('/home/pyodide/src');
+ await Promise.all(['__init__','api_client','validate','load'].map(async f=>{const r=await fetch(`src/${f}.py`);if(!r.ok)throw new Error(f+' '+r.status);py.FS.writeFile(`/home/pyodide/src/${f}.py`,await r.text())}));
+ py.runPython(PY);busy(false);$('msg').textContent='Ready. Run the pipeline to load the day.'}
+catch(e){$('msg').className='out err';$('msg').textContent='The pipeline did not load. Refresh the page to try again.';console.error(e)}})();
+</script></body></html>
